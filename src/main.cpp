@@ -27,6 +27,7 @@
 #include "config.h"
 #include "cmd.h"
 #include "status_gpio.h"
+#include "latency_test.h"
 #if ENABLE_BATT_LED
 #include "battery_led.h"
 #endif
@@ -46,8 +47,11 @@ void __not_in_flash_func(interrupt_loop)() {
     if (get_config().polling_rate_mode != 3) {
         USBGetStateData report = interrupt_in_data;
         button_remap_apply(report);
+        latency_test_apply(report);
         if (!tud_hid_report(0x01, &report, sizeof(report))) {
             printf("[USBHID] tud_hid_report error\n");
+        } else {
+            latency_test_sent(report);
         }
         return;
     }
@@ -64,12 +68,15 @@ void __not_in_flash_func(interrupt_loop)() {
     // Only send to TinyUSB if we actually grabbed fresh data
     if (should_send) {
         button_remap_apply(report);
+        latency_test_apply(report);
         if (!tud_hid_report(0x01, &report, sizeof(report))) {
             printf("[USBHID] tud_hid_report error\n");
 
             // If the report failed to queue, restore the dirty flag 
             // so we try again on the next loop iteration.
             report_dirty = true;
+        } else {
+            latency_test_sent(report);
         }
     }
 }
@@ -413,9 +420,10 @@ int main() {
 #if ENABLE_DEBUG
         debug_log_core1_stack_usage();
 #endif
+        latency_test_task();
         interrupt_loop();
 #if ENABLE_BATT_LED
-        battery_led_tick();
+        if (!latency_test_active()) battery_led_tick();
 #endif
         button_check();
         bt_inquiring_led();
