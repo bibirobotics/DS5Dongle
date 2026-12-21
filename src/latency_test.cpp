@@ -20,7 +20,8 @@ static constexpr uint32_t JITTER_US = 40000;            // ...plus 0-40 ms
 static constexpr uint64_t PRESS_US = 60000;             // press length
 static constexpr uint64_t AUTO_OFF_US = 300000000;      // safety: off after 5 minutes
 
-static bool active = false;
+enum Mode { OFF, AUTO, MIRROR };
+static Mode mode = OFF;
 static uint64_t started_us = 0;
 static uint64_t next_press_us = 0;
 static uint64_t press_until_us = 0;
@@ -28,6 +29,7 @@ static bool led_pending = false;  // press scheduled, LED waits for the first re
 static bool led_on = false;
 static uint64_t chord_since_us = 0;
 static bool chord_latched = false;
+static int chord_kind = 0;  // 1 = Triangle (auto), 2 = Square (mirror)
 static uint32_t rng = 0x9e3779b9u;
 
 static uint32_t jitter() {
@@ -40,16 +42,16 @@ static void led(bool on) {
     cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, on);
 }
 
-static void set_active(bool on, uint64_t now) {
-    active = on;
+static void set_mode(Mode m, uint64_t now) {
+    mode = m;
     led_pending = false;
     press_until_us = 0;
-    if (on) {
+    if (m != OFF) {
         rng ^= (uint32_t) now;
         started_us = now;
         next_press_us = now + 1000000;  // first press 1 s after switching on
         led(false);
-        printf("[Latency] bench on\n");
+        printf(m == AUTO ? "[Latency] bench on (auto)\n" : "[Latency] bench on (mirror)\n");
     } else {
         // back to the normal "connected" LED state
         led(!get_config().disable_pico_led);
@@ -59,30 +61,35 @@ static void set_active(bool on, uint64_t now) {
 }
 
 bool latency_test_active() {
-    return active;
+    return mode != OFF;
 }
 
 void latency_test_task() {
     const uint64_t now = time_us_64();
 
     const USBGetStateData &s = interrupt_in_data;
-    const bool chord = s.ButtonCreate && s.ButtonOptions && s.ButtonTriangle;
-    if (!chord) {
+    const bool base = s.ButtonCreate && s.ButtonOptions;
+    const int kind = !base ? 0 : s.ButtonTriangle ? 1 : s.ButtonSquare ? 2 : 0;
+    if (kind == 0 || kind != chord_kind) {
         chord_since_us = 0;
         chord_latched = false;
-    } else if (!chord_latched) {
+        chord_kind = kind;
+    }
+    if (kind != 0 && !chord_latched) {
         if (chord_since_us == 0) chord_since_us = now;
         if (now - chord_since_us >= CHORD_HOLD_US) {
             chord_latched = true;
-            set_active(!active, now);
+            const Mode want = kind == 1 ? AUTO : MIRROR;
+            set_mode(mode == want ? OFF : want, now);
         }
     }
 
-    if (!active) return;
+    if (mode == OFF) return;
     if (now - started_us >= AUTO_OFF_US) {
-        set_active(false, now);
+        set_mode(OFF, now);
         return;
     }
+    if (mode != AUTO) return;
     if (press_until_us == 0 && now >= next_press_us) {
         press_until_us = now + PRESS_US;
         next_press_us = now + PERIOD_US + jitter();
@@ -97,12 +104,15 @@ void latency_test_task() {
 }
 
 void latency_test_apply(USBGetStateData &report) {
-    if (active && press_until_us != 0) report.ButtonCross = 1;
+    if (mode == AUTO && press_until_us != 0) report.ButtonCross = 1;
 }
 
 void latency_test_sent(const USBGetStateData &report) {
-    if (active && led_pending && report.ButtonCross) {
+    if (mode == AUTO && led_pending && report.ButtonCross) {
         led_pending = false;
         led(true);
+    } else if (mode == MIRROR && (bool) report.ButtonCross != led_on) {
+        // LED = Cross as it leaves for the USB host (real presses, nothing simulated)
+        led(report.ButtonCross);
     }
 }

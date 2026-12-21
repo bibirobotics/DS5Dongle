@@ -9,6 +9,11 @@
 // from LED on to screen flash is the full input-to-photon latency.
 // Turns itself off after 5 minutes so Cross does not keep firing in a game.
 //
+// Mirror mode: hold Create + Options + Square for 1 s. Nothing is simulated: the LED follows
+// Cross in the reports sent to the USB host, so a real press can be filmed together with the
+// LED (finger -> LED = button travel + controller link; LED -> screen = the rest). Same toggle
+// to leave, same 5-minute auto-off.
+//
 
 #ifndef DS5_BRIDGE_LATENCY_TEST_H
 #define DS5_BRIDGE_LATENCY_TEST_H
