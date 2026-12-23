@@ -314,6 +314,16 @@ void tud_hid_set_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t rep
         return;
     }
 
+    // Latency bench control: interrupt OUT (id in buffer[0]) or SET_REPORT (id stripped).
+    if (report_id == 0 && bufsize > 0 && buffer[0] == LATENCY_TEST_REPORT_ID) {
+        latency_test_host_command(buffer + 1, bufsize - 1);
+        return;
+    }
+    if (report_type == HID_REPORT_TYPE_OUTPUT && report_id == LATENCY_TEST_REPORT_ID) {
+        latency_test_host_command(buffer, bufsize);
+        return;
+    }
+
     // Output report 0x02 arrives on the interrupt OUT endpoint (report_id 0,
     // the id in buffer[0]) or, e.g. from HidD_SetOutputReport, as SET_REPORT
     // on the control pipe (report_id 2, TinyUSB has stripped the id).

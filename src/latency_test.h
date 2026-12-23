@@ -14,9 +14,15 @@
 // LED (finger -> LED = button travel + controller link; LED -> screen = the rest). Same toggle
 // to leave, same 5-minute auto-off.
 //
+// Host control: the same modes can be set over USB, so a script can start the bench without the
+// controller. Write F5 'L' 'A' 'T' <mode> to the HID OUT endpoint (hidraw write on Linux), with
+// mode 0 = off, 1 = auto, 2 = mirror. Setting the running mode again restarts the 5 minutes.
+//
 
 #ifndef DS5_BRIDGE_LATENCY_TEST_H
 #define DS5_BRIDGE_LATENCY_TEST_H
+
+#include <cstdint>
 
 struct USBGetStateData;
 
@@ -26,6 +32,9 @@ void latency_test_task();
 void latency_test_apply(USBGetStateData &report);
 // interrupt_loop(): the report was accepted by TinyUSB.
 void latency_test_sent(const USBGetStateData &report);
+// tud_hid_set_report_cb(): host command without its report id. Returns false if it is not ours.
+static constexpr uint8_t LATENCY_TEST_REPORT_ID = 0xf5;
+bool latency_test_host_command(uint8_t const *data, uint16_t len);
 // True while the bench owns the LED (other LED writers must stay quiet).
 bool latency_test_active();
 

@@ -30,6 +30,7 @@ static bool led_on = false;
 static uint64_t chord_since_us = 0;
 static bool chord_latched = false;
 static int chord_kind = 0;  // 1 = Triangle (auto), 2 = Square (mirror)
+static volatile int host_request = -1;  // mode asked by the host, applied by the main loop
 static uint32_t rng = 0x9e3779b9u;
 
 static uint32_t jitter() {
@@ -60,12 +61,25 @@ static void set_mode(Mode m, uint64_t now) {
     report_dirty = true;
 }
 
+bool latency_test_host_command(uint8_t const *data, uint16_t len) {
+    // Linux may pad the report, so only the start is checked.
+    if (len < 4 || data[0] != 'L' || data[1] != 'A' || data[2] != 'T' || data[3] > MIRROR) return false;
+    host_request = data[3];
+    return true;
+}
+
 bool latency_test_active() {
     return mode != OFF;
 }
 
 void latency_test_task() {
     const uint64_t now = time_us_64();
+
+    if (host_request >= 0) {
+        const Mode want = (Mode) host_request;
+        host_request = -1;
+        if (want != OFF || mode != OFF) set_mode(want, now);
+    }
 
     const USBGetStateData &s = interrupt_in_data;
     const bool base = s.ButtonCreate && s.ButtonOptions;
